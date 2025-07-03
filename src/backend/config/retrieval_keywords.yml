@@ -1,0 +1,29 @@
+# RAGのハイブリッド検索で使用するキーワードとパターンの定義ファイル
+
+# 特定のカテゴリに関連するキーワード群
+keyword_sets:
+  - name: maintenance # メンテナンス関連
+    keywords:
+      - メンテナンス
+      - 定期
+      - 保守
+      - 点検
+      - 交換
+      - 清掃
+      - グリスアップ
+      - キャリブレーション
+      - オーバーホール
+  - name: safety # 安全関連
+    keywords:
+      - 安全
+      - 保護
+      - 警告
+      - 緊急停止
+      - ロックアウト
+
+# 正規表現で検索するパターン群
+regex_patterns:
+  - name: error_code
+    pattern: 'E-\d+'
+  - name: alarm_code
+    pattern: '[AMS]-\d+' # A, M, Sから始まるアラームコード

@@ -6,6 +6,7 @@
 import asyncio
 import re
 import time
+import yaml
 from pathlib import Path
 from typing import Any, Dict, List
 
@@ -23,8 +24,38 @@ from langchain_community.vectorstores import FAISS
 setup_environment()
 
 
-def _hybrid_retrieval(query: str, splits: List[Document], retriever) -> List[Document]:
+def _load_retrieval_config() -> Dict[str, Any]:
+    """検索設定をYAMLファイルから読み込む"""
+    config_path = Path(__file__).parent / "config" / "retrieval_keywords.yml"
+    
+    try:
+        with open(config_path, 'r', encoding='utf-8') as file:
+            config = yaml.safe_load(file)
+        return config
+    except FileNotFoundError:
+        # フォールバック設定
+        return {
+            "keyword_sets": [
+                {
+                    "name": "maintenance",
+                    "keywords": ["メンテナンス", "定期", "保守", "点検", "交換", "清掃"]
+                }
+            ],
+            "regex_patterns": [
+                {
+                    "name": "error_code",
+                    "pattern": "E-\\d+"
+                }
+            ]
+        }
+
+
+def _hybrid_retrieval(query: str, splits: List[Document], retriever, config: Dict[str, Any] = None) -> List[Document]:
     """ハイブリッド検索：ベクトル検索とキーワード検索を組み合わせる"""
+    
+    # 設定がない場合はデフォルト設定を読み込み
+    if config is None:
+        config = _load_retrieval_config()
 
     # 1. ベクトル検索
     vector_docs = retriever.get_relevant_documents(query)
@@ -32,22 +63,27 @@ def _hybrid_retrieval(query: str, splits: List[Document], retriever) -> List[Doc
     # 2. キーワード検索の実行
     keyword_docs = []
 
-    # エラーコード検索（E-XXX形式）
-    error_codes = re.findall(r'E-\d+', query)
-    if error_codes:
-        for doc in splits:
-            for error_code in error_codes:
-                if error_code in doc.page_content:
-                    keyword_docs.append(doc)
-                    break
+    # 正規表現パターンによる検索
+    regex_patterns = config.get("regex_patterns", [])
+    for pattern_info in regex_patterns:
+        pattern = pattern_info.get("pattern", "")
+        matches = re.findall(pattern, query)
+        if matches:
+            for doc in splits:
+                for match in matches:
+                    if match in doc.page_content:
+                        keyword_docs.append(doc)
+                        break
 
-    # メンテナンス関連キーワード検索
-    maintenance_keywords = ["メンテナンス", "定期", "保守", "点検", "交換", "清掃"]
-    is_maintenance_query = any(keyword in query for keyword in maintenance_keywords)
-    if is_maintenance_query:
-        for doc in splits:
-            if any(keyword in doc.page_content for keyword in maintenance_keywords):
-                keyword_docs.append(doc)
+    # カテゴリ別キーワード検索
+    keyword_sets = config.get("keyword_sets", [])
+    for keyword_set in keyword_sets:
+        keywords = keyword_set.get("keywords", [])
+        is_category_query = any(keyword in query for keyword in keywords)
+        if is_category_query:
+            for doc in splits:
+                if any(keyword in doc.page_content for keyword in keywords):
+                    keyword_docs.append(doc)
 
     # 一般的なキーワード検索（クエリの重要な単語）
     query_words = [word for word in query.split() if len(word) > 2]
@@ -82,6 +118,9 @@ async def process_rag_only(query: str,
                            knowledge_path: Path,
                            demo_mode: bool = False) -> Dict[str, Any]:
     """RAG処理"""
+
+    # 検索設定を読み込み
+    retrieval_config = _load_retrieval_config()
 
     intermediate_steps = [{
         "step": "initialize",
@@ -121,7 +160,7 @@ async def process_rag_only(query: str,
     retriever = vectorstore.as_retriever(search_kwargs={"k": max_chunks})
 
     # 3. ハイブリッド検索実行
-    retrieved_docs = _hybrid_retrieval(query, splits, retriever)
+    retrieved_docs = _hybrid_retrieval(query, splits, retriever, retrieval_config)
 
     context = "\n\n".join([doc.page_content for doc in retrieved_docs])
 

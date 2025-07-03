@@ -27,6 +27,7 @@ tiktoken>=0.7.0
 python-dotenv>=1.1.1
 aiofiles>=23.2.1
 structlog>=24.4.0
+PyYAML>=6.0
 
 # Optional Development Tools
 # pytest>=7.4.0
